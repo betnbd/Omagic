@@ -76,8 +76,7 @@ import Quickshell
 ShellRoot {
   QtObject {
     id: theme
-    property color foreground: "#eeeeee"
-    property color barForeground: foreground
+    property color barForeground: "#eeeeee"
     property color background: "#111111"
     property color urgent: "#ff6666"
     property string fontFamily: "monospace"
@@ -138,6 +137,7 @@ ShellRoot {
         case 6:
           if (panel.preferences.workspaceSwipe || !panel.preferences.drag3fg || !panel.preferences.pinchZoom
               || !panel.preferences.launchpad || !panel.preferences.notificationCenter) throw Error("Gesture settings not saved")
+          if (!panel.snapshot.profile.applied) return
           panel.testClick("Use defaults"); break
         case 7:
           if (panel.snapshot.profile.applied) return
@@ -165,4 +165,6 @@ result = subprocess.run(["quickshell", "-p", str(root)], capture_output=True, te
 output = result.stdout + result.stderr
 print(output)
 temporary.cleanup()
-raise SystemExit(0 if "UI_SMOKE_PASSED" in output and "UI_SMOKE_FAILED" not in output else 1)
+passed = "UI_SMOKE_PASSED" in output and "UI_SMOKE_FAILED" not in output
+qml_warnings = any("WARN scene:" in line for line in output.splitlines())
+raise SystemExit(0 if result.returncode == 0 and passed and not qml_warnings else 1)

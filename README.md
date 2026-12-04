@@ -11,6 +11,7 @@ Preview uses sample device data. Colors follow your Omarchy theme.
 ## Requirements
 
 - Omarchy with its Quickshell plugin system and **Hyprland 0.56+ Lua configuration**. The old Waybar / `hyprland.conf` setup is not supported.
+- Compatibility checks run on Omarchy **4.6.0-rc3** with Hyprland **0.57.2**.
 - Python 3.10+, BlueZ (`bluetoothctl`), `hyprctl`, and the `omarchy` / `omarchy-shell` commands.
 - For the optional function-key control: the `hid_apple` kernel module, polkit, and its graphical authentication agent.
 

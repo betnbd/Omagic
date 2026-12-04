@@ -371,11 +371,12 @@ def bluetooth_magic() -> list[dict]:
     return list(seen.values())
 
 
-def discover_magic(kind: str | None = None, seconds: int = 22) -> list[dict]:
-    """Scan Dual, then BR/EDR, for Magic Keyboard / Trackpad advertisements."""
+def discover_magic(kind: str | None = None, seconds: int = 22, *, classic: bool = False) -> list[dict]:
+    """Scan for Magic devices, using Classic Bluetooth when requested."""
     run(["omarchy", "bluetooth", "power", "on"], timeout=8)
     scanners: list[subprocess.Popen] = []
-    scan_cmd = ["bluetoothctl", "scan", "bredr"] if kind == "trackpad" else ["bluetoothctl", "scan", "on"]
+    transport = "bredr" if classic or kind == "trackpad" else "on"
+    scan_cmd = ["bluetoothctl", "--timeout", str(seconds), "scan", transport]
     try:
         scanners.append(
             subprocess.Popen(scan_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

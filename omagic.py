@@ -66,6 +66,8 @@ def connect(mac):
     info = om.bt_info(mac)
     if not info["connected"]:
         raise RuntimeError(f"Could not connect {mac}. Check power and Bluetooth pairing.")
+    if not info["bonded"]:
+        raise RuntimeError("Bluetooth connected without a pairing bond. Pair in Omarchy Bluetooth settings.")
     if info["kind"]:
         om.remember_address(info["kind"], mac)
     return {"address": mac, "connected": True}
@@ -79,6 +81,8 @@ def setup_wireless(kind):
         except (OSError, RuntimeError, subprocess.TimeoutExpired):
             continue
     found = om.discover_magic(kind, 28 if kind == "trackpad" else 22)
+    if not found and kind == "keyboard":
+        found = om.discover_magic(kind, 12, classic=True)
     if not found:
         raise RuntimeError("No Magic device found. Power it on" + (" and tap the pad." if kind == "trackpad" else "."))
     if len(found) > 1:
@@ -89,6 +93,8 @@ def setup_wireless(kind):
     info = om.bt_info(mac)
     if not info["connected"]:
         raise RuntimeError("Pairing did not connect the device. Try again or use Omarchy Bluetooth settings.")
+    if not info["bonded"]:
+        raise RuntimeError("Pairing did not create a Bluetooth bond. Complete pairing in Omarchy Bluetooth settings.")
     om.remember_address(kind, mac)
     return {"address": mac, "connected": True}
 

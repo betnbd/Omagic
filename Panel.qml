@@ -4,6 +4,7 @@ import QtQuick.Controls as Controls
 import Quickshell.Io
 import qs.Ui as Ui
 import qs.Commons
+import qs.Commons as Commons
 import "Model.js" as Model
 
 Ui.Panel {
@@ -13,7 +14,7 @@ Ui.Panel {
   manageIpc: false
 
   readonly property string script: decodeURIComponent(String(Qt.resolvedUrl("omagic.py")).replace(/^file:\/\//, ""))
-  readonly property color foreground: bar ? bar.foreground : Color.foreground
+  readonly property color foreground: Commons.Color.popups.text
   readonly property color muted: Qt.alpha(foreground, 0.65)
   readonly property string family: bar ? bar.fontFamily : Style.font.family
   readonly property var preferences: Object.assign({}, snapshot.settings || {}, optimistic)
@@ -144,7 +145,7 @@ Ui.Panel {
     bar: root.bar
     tooltipText: "Omagic · " + Model.heroStatus(root.snapshot)
     iconComponent: Component {
-      WandIcon { color: root.foreground; fontFamily: root.family }
+      WandIcon { color: chip.foreground }
     }
     onPressed: root.toggle()
   }
@@ -214,7 +215,7 @@ Ui.Panel {
           Caption {
             visible: root.busy || root.error !== ""
             text: root.error || root.activity
-            color: root.error ? Color.urgent : root.muted
+            color: root.error ? Commons.Color.urgent : root.muted
           }
 
           Column {
@@ -460,7 +461,9 @@ Ui.Panel {
     Ui.PanelSlider {
       id: slider
       width: parent.width
-      bar: root.bar
+      trackColor: Style.selectedFillFor(root.foreground, Commons.Color.accent)
+      fillColor: root.foreground
+      knobColor: root.foreground
       minimum: sliderRow.minimum
       maximum: sliderRow.maximum
       value: root.preferences[sliderRow.settingKey] === undefined ? sliderRow.fallback : root.preferences[sliderRow.settingKey]

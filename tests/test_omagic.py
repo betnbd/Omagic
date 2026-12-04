@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import omagic_lib as om
 
@@ -62,6 +62,17 @@ class SettingsTests(unittest.TestCase):
 
 
 class BluetoothTests(unittest.TestCase):
+    def test_discovery_keeps_bluetoothctl_running_for_the_scan_window(self):
+        for kind, transport in (("keyboard", "on"), ("trackpad", "bredr")):
+            with self.subTest(kind=kind), patch.object(om, "run"), \
+                 patch.object(om.subprocess, "Popen") as start, \
+                 patch.object(om.time, "monotonic", side_effect=[0, 22]):
+                self.assertEqual(om.discover_magic(kind, seconds=22), [])
+                start.assert_called_once_with(
+                    ["bluetoothctl", "--timeout", "22", "scan", transport],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+
     def test_battery_hex_and_decimal(self):
         for value in ("0x62 (98)", "98", "0x62"):
             with patch.object(om, "run", return_value=subprocess.CompletedProcess([], 0, f"Battery Percentage: {value}\n", "")):
@@ -99,6 +110,19 @@ class BluetoothTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Multiple"):
                 cli.setup_wireless("keyboard")
             self.assertEqual(run.call_count, 1)
+
+    def test_keyboard_retries_classic_scan_and_requires_a_bond(self):
+        mac = "AA:BB:CC:DD:EE:FF"
+        with patch.object(om, "run"), patch.object(om, "known_addresses", return_value=[]), \
+             patch.object(om, "discover_magic", side_effect=[[], [{"address": mac}]]) as discover, \
+             patch.object(om, "bt_info", return_value={"connected": True, "bonded": False}), \
+             patch.object(om, "remember_address") as remember:
+            with self.assertRaisesRegex(RuntimeError, "Bluetooth bond"):
+                cli.setup_wireless("keyboard")
+            self.assertEqual(discover.call_args_list, [
+                call("keyboard", 22), call("keyboard", 12, classic=True),
+            ])
+            remember.assert_not_called()
 
 
 def _write(path: Path, text: str) -> None:

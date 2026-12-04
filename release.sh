@@ -20,6 +20,6 @@ tar --sort=name --owner=0 --group=0 --numeric-owner \
   -czf "dist/$archive" \
   Panel.qml WandIcon.qml Model.js manifest.json omagic.py omagic_lib.py \
   install.sh install-fnmode.sh set-fnmode.sh cleanup-legacy.sh \
-  README.md SECURITY.md LICENSE release.sh tests
+  README.md preview.png SECURITY.md LICENSE release.sh tests
 (cd dist && sha256sum "$archive" > "$archive.sha256")
 printf 'Created dist/%s\n' "$archive"

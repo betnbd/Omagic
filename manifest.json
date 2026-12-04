@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "ben.omagic",
   "name": "Omagic",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "ben",
   "license": "MIT",
-  "description": "Apple Magic Keyboard and Trackpad: Bluetooth, battery, function keys, and Hyprland trackpad settings.",
+  "description": "Apple Magic Keyboard, Trackpad, and Mouse: Bluetooth, battery, function keys, and Hyprland pointer settings.",
   "kinds": [
     "bar-widget"
   ],
@@ -15,14 +15,15 @@
   },
   "barWidget": {
     "displayName": "Omagic",
-    "description": "Apple Magic Keyboard and Trackpad: Bluetooth, battery, function keys, and Hyprland trackpad settings.",
+    "description": "Apple Magic Keyboard, Trackpad, and Mouse: Bluetooth, battery, function keys, and Hyprland pointer settings.",
     "category": "Hardware",
     "aliases": [
       "omagic",
       "apple",
       "magic",
       "trackpad",
-      "keyboard"
+      "keyboard",
+      "mouse"
     ],
     "allowMultiple": false,
     "defaultSection": "right",

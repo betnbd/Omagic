@@ -20,6 +20,10 @@ Ui.Panel {
   readonly property var preferences: Object.assign({}, snapshot.settings || {}, optimistic)
   readonly property bool managed: !!(snapshot.plugins && (snapshot.plugins.plus || snapshot.plugins.pulse))
   readonly property bool trackpadPresent: !!(snapshot.trackpad && snapshot.trackpad.present)
+  readonly property bool mousePage: page === "Mouse"
+  readonly property bool mousePresent: !!(snapshot.mouse && snapshot.mouse.present)
+  readonly property bool mouseAvailable: !!(snapshot.mouse && snapshot.mouse.devices.some(device => device.input))
+  readonly property bool profileApplied: !!(snapshot.profile && (mousePage ? snapshot.profile.mouseApplied : snapshot.profile.applied))
   readonly property bool busy: action.running
   readonly property bool saving: busy || Object.keys(pending).length > 0
   property var snapshot: ({})
@@ -61,14 +65,16 @@ Ui.Panel {
   }
   function saveNext() {
     if (busy || !Object.keys(pending).length) return
-    var patch = Object.assign({}, pending)
+    var patch = {}
     var rest = {}
-    // Fn mode can require authentication and is independent of trackpad settings.
-    if (patch.macFnKeys !== undefined) {
-      rest = patch
-      patch = {macFnKeys: rest.macFnKeys}
-      delete rest.macFnKeys
-    }
+    // Apply each device independently so a disconnected device doesn't block the others.
+    var fnFirst = pending.macFnKeys !== undefined
+    var mouseFirst = !fnFirst && Object.keys(pending)[0].startsWith("mouse")
+    Object.keys(pending).forEach(function(key) {
+      var selected = fnFirst ? key === "macFnKeys" : key.startsWith("mouse") === mouseFirst
+      if (selected) patch[key] = pending[key]
+      else rest[key] = pending[key]
+    })
     applying = patch
     pending = rest
     settingsAction = true
@@ -89,7 +95,7 @@ Ui.Panel {
     function toggle(): void { root.toggle() }
     function refresh(): void { root.refresh() }
     function showPage(name: string): void {
-      if (["Devices", "Trackpad", "Gestures"].indexOf(name) >= 0) { root.page = name; scroll.contentY = 0; root.open() }
+      if (["Devices", "Trackpad", "Gestures", "Mouse"].indexOf(name) >= 0) { root.page = name; scroll.contentY = 0; root.open() }
     }
     function status(): string { return JSON.stringify(root.snapshot) }
   }
@@ -189,17 +195,16 @@ Ui.Panel {
               font.pixelSize: Style.font.body * 1.5
               font.bold: true
             }
-            Caption { text: "Your Magic devices, at home on Linux." }
           }
 
           Row {
             width: parent.width
             spacing: Style.space(6)
             Repeater {
-              model: ["Devices", "Trackpad", "Gestures"]
+              model: ["Devices", "Trackpad", "Gestures", "Mouse"]
               Ui.Button {
                 required property string modelData
-                width: (parent.width - Style.space(12)) / 3
+                width: (parent.width - Style.space(18)) / 4
                 text: modelData
                 selected: root.page === modelData
                 bordered: true
@@ -224,6 +229,7 @@ Ui.Panel {
             spacing: Style.space(14)
             DeviceCard { kind: "keyboard"; title: "Magic Keyboard" }
             DeviceCard { kind: "trackpad"; title: "Magic Trackpad" }
+            DeviceCard { kind: "mouse"; title: "Magic Mouse" }
             Ui.PanelSeparator { foreground: root.foreground }
             ToggleRow {
               label: "Media keys first"
@@ -236,9 +242,62 @@ Ui.Panel {
           }
 
           Caption {
-            visible: root.page !== "Devices" && (root.managed || !root.trackpadPresent)
+            visible: (root.page === "Trackpad" || root.page === "Gestures") && (root.managed || !root.trackpadPresent)
             text: root.managed ? "Trackpad Plus/Pulse is managing your trackpad. Disable it to use these controls."
                               : "Connect a Magic Trackpad to change these settings."
+          }
+
+          Column {
+            visible: root.mousePage
+            width: parent.width
+            spacing: Style.space(14)
+            Ui.Button {
+              visible: !root.mousePresent
+              text: "Connect Magic Mouse"
+              focusable: true
+              bordered: true
+              fontFamily: root.family
+              foreground: root.foreground
+              enabled: !root.saving
+              onClicked: root.run(["setup-wireless", "mouse"], "Searching for Magic Mouse…")
+            }
+            Caption {
+              visible: root.mousePresent && !root.mouseAvailable
+              text: "Unplug the charging cable and connect over Bluetooth to adjust the mouse."
+            }
+            Column {
+              visible: root.mouseAvailable
+              enabled: !root.busy || root.settingsAction
+              width: parent.width
+              spacing: Style.space(14)
+              ToggleRow {
+                objectName: "mouseNaturalScroll"
+                label: "Natural scrolling"
+                checked: !!root.preferences.mouseNaturalScroll
+                onToggled: root.setSetting("mouseNaturalScroll", !checked)
+              }
+              SliderRow { label: "Tracking speed"; settingKey: "mouseSensitivity"; minimum: -0.6; maximum: 0.6; fallback: 0 }
+              SliderRow { label: "Scroll speed"; settingKey: "mouseScrollFactor"; minimum: 0.2; maximum: 2; fallback: 1 }
+            }
+            Ui.Button {
+              visible: !!root.snapshot.mouseGesturesAvailable
+              text: "Mouse gesture settings"
+              focusable: true
+              bordered: true
+              fontFamily: root.family
+              foreground: root.foreground
+              enabled: !root.saving
+              onClicked: root.run(["mouse-gestures"], "Opening MouseTouch…")
+            }
+            Ui.Button {
+              visible: !root.snapshot.mouseGesturesAvailable
+              text: "Set up mouse gestures"
+              focusable: true
+              bordered: true
+              fontFamily: root.family
+              foreground: root.foreground
+              onClicked: Qt.openUrlExternally("https://mouse.3m4.net/")
+            }
           }
 
           Column {
@@ -260,6 +319,7 @@ Ui.Panel {
               onToggled: root.setSetting("clickfinger", !checked)
             }
             ToggleRow {
+              objectName: "trackpadNaturalScroll"
               label: "Natural scrolling"
               hint: "Content follows your fingers. Also reverses workspace swipes."
               checked: !!root.preferences.naturalScroll
@@ -302,11 +362,11 @@ Ui.Panel {
           }
 
           Column {
-            visible: root.page !== "Devices"
+            visible: root.page !== "Devices" && (!root.mousePage || root.mouseAvailable || root.profileApplied)
             width: parent.width
             spacing: Style.space(8)
             Ui.PanelSeparator { foreground: root.foreground }
-            Caption { text: root.snapshot.profile && root.snapshot.profile.applied ? "Custom profile active · changes save automatically" : "System defaults active · saved preferences kept" }
+            Caption { text: root.profileApplied ? "Custom profile active · changes save automatically" : "System defaults active · saved preferences kept" }
             Row {
               width: parent.width
               spacing: Style.space(8)
@@ -318,8 +378,8 @@ Ui.Panel {
                 fontFamily: root.family
                 fontSize: Style.font.caption
                 foreground: root.foreground
-                enabled: !root.saving && !root.managed && root.trackpadPresent
-                onClicked: root.run(["apply-trackpad"], "Applying saved preferences…")
+                enabled: !root.saving && (root.mousePage ? root.mouseAvailable : !root.managed && root.trackpadPresent)
+                onClicked: root.run([root.mousePage ? "apply-mouse" : "apply-trackpad"], "Applying saved preferences…")
               }
               Ui.Button {
                 width: (parent.width - parent.spacing) / 2
@@ -329,8 +389,8 @@ Ui.Panel {
                 fontFamily: root.family
                 fontSize: Style.font.caption
                 foreground: root.foreground
-                enabled: !root.saving && !!(root.snapshot.profile && root.snapshot.profile.applied)
-                onClicked: root.run(["revert-trackpad"], "Restoring system defaults…")
+                enabled: !root.saving && root.profileApplied
+                onClicked: root.run([root.mousePage ? "revert-mouse" : "revert-trackpad"], "Restoring system defaults…")
               }
             }
           }
@@ -388,7 +448,9 @@ Ui.Panel {
       }
       Caption {
         visible: !card.connected
-        text: card.kind === "trackpad" ? "Power on, then tap the trackpad to wake it." : "Power on and make the keyboard discoverable."
+        text: card.kind === "trackpad" ? "Power on, then tap the trackpad to wake it."
+              : card.kind === "mouse" ? "Power on, then click the mouse to wake it."
+              : "Power on and make the keyboard discoverable."
       }
     }
   }

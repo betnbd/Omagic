@@ -13,7 +13,7 @@ if [[ $(realpath -m -- "$plugin_dir") != "$source_dir" ]]; then
   }
   omarchy plugin validate "$source_dir"
   mkdir -p -- "$plugin_dir"
-  for file in Panel.qml WandIcon.qml Model.js manifest.json omagic.py omagic_lib.py set-fnmode.sh install-fnmode.sh cleanup-legacy.sh README.md SECURITY.md LICENSE; do
+  for file in Panel.qml WandIcon.qml Model.js manifest.json omagic.py omagic_lib.py set-fnmode.sh install-fnmode.sh cleanup-legacy.sh README.md preview.png SECURITY.md LICENSE; do
     cp -p -- "$source_dir/$file" "$plugin_dir/"
   done
 fi

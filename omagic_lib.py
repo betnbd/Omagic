@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -16,6 +17,7 @@ HOME = Path.home()
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local" / "state")) / "omarchy" / "omagic"
 TOGGLE_DIR = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local" / "state")) / "omarchy" / "toggles" / "hypr"
 PROFILE_PATH = TOGGLE_DIR / "zz-omagic.lua"
+MOUSE_PROFILE_PATH = TOGGLE_DIR / "zz-omagic-mouse.lua"
 STATE_PATH = STATE_DIR / "state.json"
 SETTINGS_PATH = STATE_DIR / "settings.json"
 SHELL_JSON = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "omarchy" / "shell.json"
@@ -25,6 +27,12 @@ POWER_SYS = Path("/sys/class/power_supply")
 
 KEYBOARD_NAME_HINTS = ("magic keyboard",)
 APPLE_VENDOR = {"05ac", "004c"}
+DEVICE_KINDS = ("keyboard", "trackpad", "mouse")
+APPLE_PRODUCTS = {
+    **dict.fromkeys(("0267", "026c", "029a", "029c", "029f", "0320", "0321", "0322"), "keyboard"),
+    **dict.fromkeys(("0265", "030e", "0324"), "trackpad"),
+    **dict.fromkeys(("030d", "0269", "0323"), "mouse"),
+}
 
 PLUS_ID = "davefano.trackpad-plus"
 PULSE_ID = "nixfred.trackpad-pulse"
@@ -44,6 +52,16 @@ DEFAULT_SETTINGS = {
     "notificationCenter": False,
     "launchpad": False,
     "macFnKeys": True,
+    "mouseNaturalScroll": False,
+    "mouseSensitivity": 0.0,
+    "mouseScrollFactor": 1.0,
+}
+MOUSE_SETTINGS = {"mouseNaturalScroll", "mouseSensitivity", "mouseScrollFactor"}
+SLIDER_RANGES = {
+    "sensitivity": (-0.6, 0.6),
+    "scrollFactor": (0.15, 1.2),
+    "mouseSensitivity": (-0.6, 0.6),
+    "mouseScrollFactor": (0.2, 2.0),
 }
 
 
@@ -68,7 +86,7 @@ def validate_settings(data: dict) -> None:
             if type(value) is not bool:
                 raise ValueError(f"{key} must be a boolean")
         else:
-            low, high = (-0.6, 0.6) if key == "sensitivity" else (0.15, 1.2)
+            low, high = SLIDER_RANGES[key]
             if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
                 raise ValueError(f"{key} must be between {low} and {high}")
 
@@ -118,6 +136,8 @@ def save_saved(data: dict) -> None:
 
 def classify_name(name: str) -> str | None:
     n = (name or "").lower().replace("’", "'")
+    if "magic mouse" in n:
+        return "mouse"
     if "magic trackpad" in n or ("apple" in n and "trackpad" in n):
         return "trackpad"
     if any(h in n for h in KEYBOARD_NAME_HINTS):
@@ -127,8 +147,8 @@ def classify_name(name: str) -> str | None:
     return None
 
 
-def hypr_devices() -> dict[str, list[str]]:
-    found: dict[str, list[str]] = {"keyboard": [], "trackpad": []}
+def hypr_devices(hid: list[dict] | None = None) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {kind: [] for kind in DEVICE_KINDS}
     try:
         proc = run(["hyprctl", "devices", "-j"], timeout=5)
     except (FileNotFoundError, subprocess.TimeoutExpired):
@@ -139,10 +159,16 @@ def hypr_devices() -> dict[str, list[str]]:
         data = json.loads(proc.stdout)
     except json.JSONDecodeError:
         return found
+    if hid is None:
+        hid = hid_devices()
+    mouse_names = {device["name"].lower().replace(" ", "-")
+                   for device in hid if device["kind"] == "mouse"}
     for bucket in ("mice", "keyboards", "touch", "tablets"):
         for dev in data.get(bucket) or []:
             name = str(dev.get("name") or "")
             kind = classify_name(name.replace("-", " "))
+            if kind is None and bucket == "mice" and name in mouse_names:
+                kind = "mouse"
             if kind and name not in found[kind]:
                 found[kind].append(name)
     return found
@@ -165,22 +191,10 @@ def hid_devices() -> list[dict]:
         product = parts[2][-4:].lower() if len(parts) >= 3 else ""
         name = fields.get("HID_NAME", "")
         kind = classify_name(name)
+        if not kind and vendor in APPLE_VENDOR:
+            kind = APPLE_PRODUCTS.get(product)
         if not kind:
-            if vendor in APPLE_VENDOR and product in {
-                "0265",
-                "0267",
-                "026c",
-                "029a",
-                "029c",
-                "029f",
-                "0320",
-                "0321",
-                "0322",
-                "0324",
-            }:
-                kind = "trackpad" if product in {"0265", "0324"} else "keyboard"
-            else:
-                continue
+            continue
         phys = fields.get("HID_PHYS", "")
         transport = {"0003": "usb", "0005": "bluetooth"}.get(parts[0], "unknown")
         driver = ""
@@ -336,17 +350,10 @@ def classify_bt(info: dict) -> str | None:
     kind = classify_name(info.get("alias") or "") or classify_name(info.get("name") or "")
     if kind:
         return kind
-    mod = info.get("modalias") or ""
-    # bluetooth:v004Cp0324d0319 — Apple vendor 004C, product IDs from hid-magicmouse/hid-apple
-    if "v004c" in mod:
-        prod = ""
-        if "p" in mod:
-            i = mod.find("p")
-            prod = mod[i + 1 : i + 5]
-        if prod in {"0324", "0265", "030e"}:
-            return "trackpad"
-        if prod in {"0321", "0320", "0322", "029a", "029c", "029f"}:
-            return "keyboard"
+    modalias = (info.get("modalias") or "").lower()
+    match = re.fullmatch(r"(?:bluetooth|usb):v([0-9a-f]{4})p([0-9a-f]{4})d[0-9a-f]{4}", modalias)
+    if match and match[1] in APPLE_VENDOR:
+        return APPLE_PRODUCTS.get(match[2])
     return None
 
 
@@ -374,17 +381,14 @@ def bluetooth_magic() -> list[dict]:
 def discover_magic(kind: str | None = None, seconds: int = 22, *, classic: bool = False) -> list[dict]:
     """Scan for Magic devices, using Classic Bluetooth when requested."""
     run(["omarchy", "bluetooth", "power", "on"], timeout=8)
-    scanners: list[subprocess.Popen] = []
-    transport = "bredr" if classic or kind == "trackpad" else "on"
+    transport = "bredr" if classic or kind in {"trackpad", "mouse"} else "on"
     scan_cmd = ["bluetoothctl", "--timeout", str(seconds), "scan", transport]
     try:
-        scanners.append(
-            subprocess.Popen(scan_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        )
+        scanner = subprocess.Popen(scan_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except FileNotFoundError:
         return []
     found: dict[str, dict] = {}
-    want = {kind} if kind in {"keyboard", "trackpad"} else {"keyboard", "trackpad"}
+    want = {kind} if kind in DEVICE_KINDS else set(DEVICE_KINDS)
     try:
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
@@ -397,24 +401,19 @@ def discover_magic(kind: str | None = None, seconds: int = 22, *, classic: bool 
                     info = bt_info(mac)
                     if not info.get("kind"):
                         info["kind"] = classify_name(alias)
-                    if info.get("kind") not in want:
-                        continue
-                    named = classify_name(alias) or classify_name(info.get("alias") or "")
-                    apple = "v004c" in (info.get("modalias") or "")
-                    if named or apple:
+                    if info.get("kind") in want:
                         found[mac] = info
             if {d["kind"] for d in found.values()} >= want:
                 break
             time.sleep(1.0)
     finally:
-        for scanner in scanners:
-            if scanner.poll() is None:
-                scanner.terminate()
-                try:
-                    scanner.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    scanner.kill()
-                    scanner.wait()
+        if scanner.poll() is None:
+            scanner.terminate()
+            try:
+                scanner.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                scanner.kill()
+                scanner.wait()
     return list(found.values())
 
 
@@ -449,8 +448,8 @@ def enabled_plugin_ids() -> set[str]:
 
 
 def merge_devices() -> dict:
-    hypr = hypr_devices()
     hid = hid_devices()
+    hypr = hypr_devices(hid)
     bats = batteries(hid)
     bt = bluetooth_magic()
 
@@ -555,20 +554,30 @@ def merge_devices() -> dict:
                 rec["link"] = "Disconnected" if wireless else "Connected"
         return sorted(buckets.values(), key=lambda rec: rec["link"] == "Disconnected")
 
-    keyboards = group("keyboard")
-    trackpads = group("trackpad")
+    groups = {}
+    for kind in DEVICE_KINDS:
+        devices = group(kind)
+        public = public_devices(devices)
+        if kind == "mouse":
+            for status, device in zip(public, devices):
+                status["input"] = bool(device["hyprNames"] and device["link"] != "Disconnected")
+        groups[kind] = {
+            "present": any(d["link"] != "Disconnected" for d in devices),
+            "devices": public,
+        }
     enabled = enabled_plugin_ids()
     settings = load_settings()
     fnmode = read_text(Path("/sys/module/hid_apple/parameters/fnmode"))
     if fnmode in {"1", "2"}:
         settings["macFnKeys"] = fnmode == "1"
     return {
-        "keyboard": {"present": any(d["link"] != "Disconnected" for d in keyboards), "devices": public_devices(keyboards)},
-        "trackpad": {"present": any(d["link"] != "Disconnected" for d in trackpads), "devices": public_devices(trackpads)},
+        **groups,
         "plugins": {"plus": PLUS_ID in enabled, "pulse": PULSE_ID in enabled},
         "profile": {
             "applied": PROFILE_PATH.is_file(),
+            "mouseApplied": MOUSE_PROFILE_PATH.is_file(),
         },
+        "mouseGesturesAvailable": shutil.which("mousetouch-settings") is not None,
         "settings": settings,
     }
 
@@ -584,6 +593,20 @@ def lua_escape(s: str) -> str:
 
 def _lua_bool(v: bool) -> str:
     return "true" if v else "false"
+
+
+def render_mouse_profile(names: list[str], settings: dict) -> str:
+    lines = ["-- Generated by Omagic. Use omagic.py revert-mouse to remove."]
+    for name in names:
+        lines.extend([
+            "hl.device({",
+            f'  name = "{lua_escape(name)}",',
+            f'  natural_scroll = {_lua_bool(settings["mouseNaturalScroll"])},',
+            f'  sensitivity = {settings["mouseSensitivity"]:.2f},',
+            f'  scroll_factor = {settings["mouseScrollFactor"]:.2f},',
+            "})",
+        ])
+    return "\n".join(lines) + "\n"
 
 
 def render_profile(names: list[str], settings: dict | None = None) -> str:

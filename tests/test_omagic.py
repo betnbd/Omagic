@@ -63,7 +63,7 @@ class SettingsTests(unittest.TestCase):
 
 class BluetoothTests(unittest.TestCase):
     def test_discovery_keeps_bluetoothctl_running_for_the_scan_window(self):
-        for kind, transport in (("keyboard", "on"), ("trackpad", "bredr")):
+        for kind, transport in (("keyboard", "on"), ("trackpad", "bredr"), ("mouse", "bredr")):
             with self.subTest(kind=kind), patch.object(om, "run"), \
                  patch.object(om.subprocess, "Popen") as start, \
                  patch.object(om.time, "monotonic", side_effect=[0, 22]):
@@ -82,6 +82,49 @@ class BluetoothTests(unittest.TestCase):
         for info in ({"icon": "input-mouse"}, {"icon": "input-keyboard"}, {"alias": "Logitech Trackpad"}):
             self.assertIsNone(om.classify_bt(info))
         self.assertEqual(om.classify_bt({"modalias": "bluetooth:v004cp0324d0319"}), "trackpad")
+
+    def test_magic_mouse_generations_and_renamed_aliases(self):
+        self.assertEqual(om.classify_name("Ben’s Magic Mouse"), "mouse")
+        for vendor, product in (("05ac", "030d"), ("004c", "0269"), ("004c", "0323")):
+            with self.subTest(product=product):
+                self.assertEqual(om.classify_bt({
+                    "alias": "Desk mouse",
+                    "modalias": f"bluetooth:v{vendor}p{product}d0319",
+                }), "mouse")
+
+    def test_renamed_usb_mouse_uses_hid_identity_and_reports_battery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            hid, power = root / "hid", root / "power"
+            _hid(hid / "mouse", "0003:000005AC:00000323", "Desk mouse", "mouse-serial")
+            _supply(power / "hid-mouse-serial-battery", "Desk mouse", "64", "Charging")
+            with patch.object(om, "HID_SYS", hid), patch.object(om, "POWER_SYS", power), \
+                 patch.object(om, "hypr_devices", return_value={}), \
+                 patch.object(om, "bluetooth_magic", return_value=[]), \
+                 patch.object(om, "enabled_plugin_ids", return_value=set()):
+                snapshot = om.merge_devices()
+            self.assertEqual(snapshot["mouse"], {
+                "present": True, "devices": [{"link": "USB", "battery": 64, "input": False}],
+            })
+            self.assertFalse(snapshot["trackpad"]["present"])
+
+    def test_mouse_preferences_apply_only_to_the_mouse_profile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mouse.lua"
+            with patch.object(om, "MOUSE_PROFILE_PATH", path), \
+                 patch.object(om, "hypr_devices", return_value={"mouse": ["apple-magic-mouse"]}), \
+                 patch.object(om, "hypr_reload", return_value=(True, "")), \
+                 patch.object(om, "load_settings", return_value=om.DEFAULT_SETTINGS), \
+                 patch.object(om, "save_settings"), patch.object(cli, "apply_trackpad") as trackpad:
+                cli.set_settings('{"mouseNaturalScroll":true,"mouseScrollFactor":1.4}')
+                trackpad.assert_not_called()
+                profile = path.read_text()
+                self.assertIn('name = "apple-magic-mouse"', profile)
+                self.assertIn("natural_scroll = true", profile)
+                self.assertIn("scroll_factor = 1.40", profile)
+                self.assertNotIn("hl.gesture", profile)
+                self.assertEqual(cli.update_profile(path, None), {"removed": True})
+                self.assertFalse(path.exists())
 
     def test_ansi_listing(self):
         self.assertEqual(om.parse_device_listing('\x1b[0;92mDevice AA:BB:CC:DD:EE:FF Magic Trackpad\x1b[0m'),

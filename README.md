@@ -1,12 +1,12 @@
 # Omagic
 
-A small [Omarchy](https://omarchy.org/) bar plugin for Apple Magic Keyboard and Magic Trackpad. Connect over Bluetooth, check battery levels, and adjust trackpad feel and gestures from one panel.
+A small [Omarchy](https://omarchy.org/) bar plugin for Apple Magic Keyboard, Magic Trackpad, and Magic Mouse. Connect over Bluetooth, check battery levels, and adjust mouse and trackpad settings from one panel.
 
-Python standard library only. No background daemon or root access is needed for device status and trackpad settings.
+Python standard library only. No background daemon or root access is needed for device status and pointer settings.
 
 ![Omagic Devices, Trackpad, and Gestures panels](preview.png)
 
-Preview uses sample device data. Colors follow your Omarchy theme.
+The preview shows the original three panels with sample data. Colors follow your Omarchy theme.
 
 ## Requirements
 
@@ -16,6 +16,14 @@ Preview uses sample device data. Colors follow your Omarchy theme.
 - For the optional function-key control: the `hid_apple` kernel module, polkit, and its graphical authentication agent.
 
 Device support depends on the Linux HID drivers and Bluetooth adapter. Battery values appear when the device reports them. Detection recognizes Magic device names and known Apple product IDs; ordinary Bluetooth mice and keyboards are excluded.
+
+## New in 1.1
+
+The **Devices** page now includes a Magic Mouse card with connection status and battery percentage when available. Open **Mouse → Connect Magic Mouse** with the charging cable unplugged. If discovery times out, disconnect the mouse from its previous host, switch it off and back on, and retry.
+
+Once Hyprland recognizes the mouse, the **Mouse** page offers natural scrolling, tracking speed, and scroll speed. Its settings and reset button apply only to the Magic Mouse. For swipes, taps, and pinch, **Set up mouse gestures** opens the optional [MouseTouch setup guide](https://mouse.3m4.net/). With MouseTouch installed, **Mouse gesture settings** opens its settings app.
+
+On a Lightning Magic Mouse 2, we verified USB detection and battery reporting on Omarchy 4.6.0-rc3. Bluetooth discovery on that machine did not find the mouse, so end-to-end wireless pairing, pointer behavior, and MouseTouch gestures still need hardware verification.
 
 ## Install as an Omarchy plugin
 
@@ -62,7 +70,8 @@ The helper accepts only `1` or `2`. It does not install PAM hooks or grant raw i
 
 - **Devices:** connection state and battery for the first connected device of each kind; Bluetooth connection buttons; function-key mode. For several discoverable Magic devices, use Omarchy's Bluetooth panel to choose which one to pair.
 - **Trackpad:** tap to click, secondary-click method, natural scrolling, tracking and scroll speed, and disable-while-typing.
-- **Gestures:** workspace swipes, three-finger drag, desktop pinch zoom, app launcher, and notification history.
+- **Gestures:** trackpad workspace swipes, three-finger drag, desktop pinch zoom, app launcher, and notification history.
+- **Mouse:** natural scrolling, tracking speed, and scroll speed for the Magic Mouse. Start wireless setup here or on **Devices**.
 
 Switches react immediately and save automatically in the background. Rapid changes are queued; a failed change reverts and displays an error. **Use defaults** removes Omagic's generated profile while keeping saved preferences. **Apply saved** reapplies them, including after switching between USB and Bluetooth if the device name changes.
 
@@ -101,9 +110,14 @@ Run from the source or plugin directory:
 python3 omagic.py state
 python3 omagic.py setup-wireless keyboard
 python3 omagic.py setup-wireless trackpad
+python3 omagic.py setup-wireless mouse
 python3 omagic.py set-settings '{"naturalScroll":true}'
 python3 omagic.py apply-trackpad
 python3 omagic.py revert-trackpad
+python3 omagic.py set-settings '{"mouseNaturalScroll":true}'
+python3 omagic.py apply-mouse
+python3 omagic.py revert-mouse
+python3 omagic.py mouse-gestures
 python3 omagic.py --help
 ```
 
@@ -115,8 +129,9 @@ Commands return JSON; failures return a nonzero exit status. Settings are valida
 | `~/.local/state/omarchy/omagic/settings.json` | Preferences |
 | `~/.local/state/omarchy/omagic/state.json` | Remembered Bluetooth addresses |
 | `~/.local/state/omarchy/toggles/hypr/zz-omagic.lua` | Generated Hyprland profile |
+| `~/.local/state/omarchy/toggles/hypr/zz-omagic-mouse.lua` | Generated Magic Mouse profile |
 
-State paths honor `XDG_STATE_HOME`; config paths honor `XDG_CONFIG_HOME`. IPC target: `ben.omagic`, with `open`, `close`, `toggle`, `refresh`, `status`, and `showPage Devices|Trackpad|Gestures`.
+State paths honor `XDG_STATE_HOME`; config paths honor `XDG_CONFIG_HOME`. IPC target: `ben.omagic`, with `open`, `close`, `toggle`, `refresh`, `status`, and `showPage Devices|Trackpad|Gestures|Mouse`.
 
 ## Uninstall
 
@@ -124,6 +139,7 @@ Before deleting the plugin:
 
 ```sh
 python3 ~/.config/omarchy/plugins/ben.omagic/omagic.py revert-trackpad
+python3 ~/.config/omarchy/plugins/ben.omagic/omagic.py revert-mouse
 omarchy plugin disable ben.omagic
 ```
 
@@ -146,9 +162,9 @@ omarchy plugin validate .
 ./release.sh
 ```
 
-`release.sh` checks Python and shell syntax, runs regression tests, and creates `dist/Omagic-1.0.0.tar.gz` with a SHA-256 checksum. If available, it also checks the Omarchy manifest and QML syntax. Generated caches and local state are excluded. Hardware-independent tests cover settings validation, Bluetooth parsing and identity, device grouping, pairing failures, plugin conflicts, and profile rollback.
+`release.sh` checks Python and shell syntax, runs regression tests, and creates `dist/Omagic-1.1.0.tar.gz` with a SHA-256 checksum. If available, it also checks the Omarchy manifest and QML syntax. Generated caches and local state are excluded. Hardware-independent tests cover settings validation, Bluetooth parsing and identity, device grouping, pairing failures, plugin conflicts, and profile rollback.
 
-A live check still needs an Omarchy session and hardware: inspect all three pages; exercise disconnected, busy, error, and disabled states; pair both devices; switch USB/Bluetooth; confirm battery readings; test gestures, Fn mode, and profile reset. Bluetooth pairing and privileged installation cannot be fully verified by the unit tests.
+A live check still needs an Omarchy session and hardware: inspect all four pages; exercise disconnected, busy, error, and disabled states; pair each device kind; switch USB/Bluetooth; confirm battery readings; test gestures, Fn mode, and profile reset. Bluetooth pairing and privileged installation cannot be fully verified by the unit tests.
 
 ## Privacy
 

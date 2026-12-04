@@ -14,7 +14,7 @@ for file in ['Panel.qml','WandIcon.qml','Model.js']: shutil.copy2(project/file, 
 p=root/'Panel.qml';s=p.read_text();pos=s.index('  implicitWidth:')
 s=s[:pos]+'''  function testFind(label, toggle) {
     function walk(item) {
-      if (toggle ? item.label === label && typeof item.toggled === "function"
+      if (toggle ? (item.label === label || item.objectName === label) && typeof item.toggled === "function"
                  : item.text === label && typeof item.clicked === "function") return item
       var children = item.children || []
       for (var i = 0; i < children.length; i++) {
@@ -59,11 +59,13 @@ if a[0]=="state": print(json.dumps(s));sys.exit()
 time.sleep(0.15)
 if a[0]=="set-settings":
  patch=json.loads(a[1])
+ if any(k.startswith("mouse") for k in patch) and not all(k.startswith("mouse") for k in patch):
+  print(json.dumps({"ok":False,"error":"Mixed device settings"}));sys.exit(1)
  if patch.get("sensitivity")==0.55:
   print(json.dumps({"ok":False,"error":"Simulated save failure"}));sys.exit(1)
  s["settings"].update(patch);s["profile"]["applied"]=True
 elif a[0]=="setup-wireless":
- s[a[1]]={"present":True,"devices":[{"link":"Wireless","battery":85,"name":"Magic"}]}
+ s[a[1]]={"present":True,"devices":[{"link":"Wireless","battery":85,"input":True}]}
 elif a[0]=="apply-trackpad": s["profile"]["applied"]=True
 elif a[0]=="revert-trackpad": s["profile"]["applied"]=False
 path.write_text(json.dumps(s));print(json.dumps(s))
@@ -110,7 +112,7 @@ ShellRoot {
           panel.testClick("Trackpad")
           panel.testToggle("Tap to click")
           panel.testToggle("Two-finger secondary click")
-          panel.testToggle("Natural scrolling")
+          panel.testToggle("trackpadNaturalScroll")
           panel.testToggle("Ignore while typing")
           panel.testSlider("sensitivity", 0.2)
           panel.testSlider("scrollFactor", 0.6)
@@ -123,7 +125,7 @@ ShellRoot {
           panel.testToggle("Tap to click")
           panel.saveNext()
           panel.testToggle("Tap to click")
-          panel.testToggle("Natural scrolling")
+          panel.testToggle("trackpadNaturalScroll")
           break
         case 5:
           if (!panel.preferences.tapToClick || panel.preferences.naturalScroll) throw Error("Rapid clicks lost")
@@ -150,7 +152,22 @@ ShellRoot {
           break
         case 9:
           if (panel.preferences.sensitivity !== 0.2 || panel.error !== "Simulated save failure") throw Error("Failure did not revert")
-          panel.testClick("Devices")
+          panel.testClick("Mouse")
+          panel.testClick("Connect Magic Mouse")
+          break
+        case 10:
+          if (!panel.snapshot.mouse || !panel.snapshot.mouse.present) return
+          if (panel.snapshot.mouse.devices[0].battery !== 85) throw Error("Mouse battery missing")
+          panel.testClick("Mouse")
+          panel.testToggle("mouseNaturalScroll")
+          panel.testSlider("mouseScrollFactor", 1.4)
+          panel.testClick("Trackpad")
+          panel.testSlider("sensitivity", 0.3)
+          break
+        case 11:
+          if (!panel.preferences.mouseNaturalScroll || panel.preferences.mouseScrollFactor !== 1.4
+              || panel.preferences.sensitivity !== 0.3 || panel.error)
+            throw Error("Pointer settings not saved independently")
           console.log("UI_SMOKE_PASSED all buttons, toggles, sliders, rapid saves, and error rollback")
           Qt.quit(); return
         }

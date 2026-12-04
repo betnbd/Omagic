@@ -9,7 +9,9 @@ function deviceLine(device) {
 }
 
 function heroStatus(snapshot) {
-  var keyboard = snapshot.keyboard && snapshot.keyboard.present
-  var trackpad = snapshot.trackpad && snapshot.trackpad.present
-  return keyboard && trackpad ? "Keyboard + Trackpad" : keyboard ? "Keyboard" : trackpad ? "Trackpad" : "No devices"
+  var labels = []
+  if (snapshot.keyboard && snapshot.keyboard.present) labels.push("Keyboard")
+  if (snapshot.trackpad && snapshot.trackpad.present) labels.push("Trackpad")
+  if (snapshot.mouse && snapshot.mouse.present) labels.push("Mouse")
+  return labels.length ? labels.join(" + ") : "No devices"
 }

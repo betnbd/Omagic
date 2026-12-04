@@ -4,6 +4,7 @@
 import argparse
 import json
 import re
+import shutil
 import subprocess
 
 import omagic_lib as om
@@ -15,29 +16,37 @@ def apply_trackpad(settings=None):
     names = om.hypr_devices()["trackpad"]
     if not names:
         raise ValueError("Connect a Magic Trackpad before applying its settings.")
-    previous = om.PROFILE_PATH.read_text() if om.PROFILE_PATH.exists() else None
-    om.atomic_write(om.PROFILE_PATH, om.render_profile(names, settings or om.load_settings()))
-    ok, error = om.hypr_reload()
-    if not ok:
-        if previous is None:
-            om.PROFILE_PATH.unlink(missing_ok=True)
-        else:
-            om.atomic_write(om.PROFILE_PATH, previous)
-        restored, restore_error = om.hypr_reload()
-        raise RuntimeError(error + (" (profile restored)" if restored else f"; restore reload failed: {restore_error}"))
+    update_profile(om.PROFILE_PATH, om.render_profile(names, settings or om.load_settings()))
     return {"path": str(om.PROFILE_PATH), "hyprNames": names}
 
 
-def revert_trackpad():
-    previous = om.PROFILE_PATH.read_text() if om.PROFILE_PATH.exists() else None
-    om.PROFILE_PATH.unlink(missing_ok=True)
+def apply_mouse(settings=None):
+    names = om.hypr_devices()["mouse"]
+    if not names:
+        raise ValueError("Connect a Magic Mouse before applying its settings.")
+    update_profile(om.MOUSE_PROFILE_PATH, om.render_mouse_profile(names, settings or om.load_settings()))
+    return {"path": str(om.MOUSE_PROFILE_PATH), "hyprNames": names}
+
+
+def update_profile(path, content):
+    previous = path.read_text() if path.exists() else None
+    if content is None:
+        path.unlink(missing_ok=True)
+    else:
+        om.atomic_write(path, content)
     ok, error = om.hypr_reload()
     if not ok:
-        if previous is not None:
-            om.atomic_write(om.PROFILE_PATH, previous)
-            om.hypr_reload()
-        raise RuntimeError(error)
-    return {"removed": previous is not None}
+        if previous is None:
+            path.unlink(missing_ok=True)
+        else:
+            om.atomic_write(path, previous)
+        restored, restore_error = om.hypr_reload()
+        raise RuntimeError(error + (" (profile restored)" if restored else f"; restore reload failed: {restore_error}"))
+    return {"removed": content is None and previous is not None}
+
+
+def revert_trackpad():
+    return update_profile(om.PROFILE_PATH, None)
 
 
 def set_settings(raw):
@@ -48,15 +57,29 @@ def set_settings(raw):
     settings = {**om.load_settings(), **patch}
     # Keep privileged keyboard settings independent of trackpad availability.
     if "macFnKeys" in patch and len(patch) != 1:
-        raise ValueError("Change macFnKeys separately from trackpad settings.")
+        raise ValueError("Change macFnKeys separately from pointer settings.")
+    mouse_keys = om.MOUSE_SETTINGS.intersection(patch)
+    if mouse_keys and len(mouse_keys) != len(patch):
+        raise ValueError("Change mouse and trackpad settings separately.")
     if "macFnKeys" in patch:
         ok, error = om.apply_fnmode(settings["macFnKeys"])
         if not ok:
             raise RuntimeError(error)
+    elif mouse_keys:
+        apply_mouse(settings)
     else:
         apply_trackpad(settings)
     om.save_settings(settings)
     return {"settings": settings}
+
+
+def open_mouse_gestures():
+    application = shutil.which("mousetouch-settings")
+    if not application:
+        raise ValueError("Install MouseTouch to set up Magic Mouse gestures.")
+    subprocess.Popen([application], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return {}
 
 
 def connect(mac):
@@ -83,6 +106,8 @@ def setup_wireless(kind):
     found = om.discover_magic(kind, 28 if kind == "trackpad" else 22)
     if not found and kind == "keyboard":
         found = om.discover_magic(kind, 12, classic=True)
+    if not found and kind == "mouse":
+        raise RuntimeError("Magic Mouse was not found. Unplug the charging cable, disconnect it from other hosts, and switch it off and on.")
     if not found:
         raise RuntimeError("No Magic device found. Power it on" + (" and tap the pad." if kind == "trackpad" else "."))
     if len(found) > 1:
@@ -102,11 +127,11 @@ def setup_wireless(kind):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for command in ("state", "apply-trackpad", "revert-trackpad"):
+    for command in ("state", "apply-trackpad", "revert-trackpad", "apply-mouse", "revert-mouse", "mouse-gestures"):
         sub.add_parser(command)
     sub.add_parser("set-settings").add_argument("json")
     sub.add_parser("connect").add_argument("address")
-    sub.add_parser("setup-wireless").add_argument("kind", choices=("keyboard", "trackpad"))
+    sub.add_parser("setup-wireless").add_argument("kind", choices=om.DEVICE_KINDS)
     args = parser.parse_args()
     try:
         if args.command == "state":
@@ -119,8 +144,14 @@ def main():
             result = setup_wireless(args.kind)
         elif args.command == "apply-trackpad":
             result = apply_trackpad()
-        else:
+        elif args.command == "revert-trackpad":
             result = revert_trackpad()
+        elif args.command == "apply-mouse":
+            result = apply_mouse()
+        elif args.command == "revert-mouse":
+            result = update_profile(om.MOUSE_PROFILE_PATH, None)
+        else:
+            result = open_mouse_gestures()
         print(json.dumps({"ok": True, **result}))
         return 0
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
